@@ -36,8 +36,9 @@ type Metadata struct {
 }
 
 type packageConfig struct {
-	Key  string `yaml:"key"`
-	Name string `yaml:"name"`
+	Key       string   `yaml:"key"`
+	Name      string   `yaml:"name"`
+	Shortcuts []string `yaml:"shortcuts"`
 }
 
 type dmWeapon struct {
@@ -256,14 +257,14 @@ func loadCharacters(root string) (map[string]Character, error) {
 			if parseErr != nil {
 				return fmt.Errorf("parse %s: %w", dataPath, parseErr)
 			}
-			result[key] = Character{Key: key, WeaponClass: class}
+			registerCharacter(result, pc, Character{Key: key, WeaponClass: class})
 			return nil
 		}
 		if !os.IsNotExist(readErr) {
 			return readErr
 		}
 		if item, ok := dm[key]; ok {
-			result[key] = Character{Key: key, WeaponClass: item.WeaponClass}
+			registerCharacter(result, pc, Character{Key: key, WeaponClass: item.WeaponClass})
 		}
 		return nil
 	})
@@ -293,6 +294,16 @@ func loadCharacters(root string) (map[string]Character, error) {
 		result[key] = character
 	}
 	return result, nil
+}
+
+func registerCharacter(result map[string]Character, config packageConfig, character Character) {
+	result[character.Key] = character
+	for _, shortcut := range config.Shortcuts {
+		alias := strings.ToLower(strings.TrimSpace(shortcut))
+		if alias != "" {
+			result[alias] = character
+		}
+	}
 }
 
 func parseTextproto(raw []byte, needRarity bool) (int, string, error) {
