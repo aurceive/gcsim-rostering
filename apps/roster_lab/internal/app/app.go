@@ -135,11 +135,11 @@ func run(root string, opts Options) error {
 	if strings.HasSuffix(strings.ToLower(mode), ".ods") && !filepath.IsAbs(mode) {
 		mode = filepath.Join(root, filepath.FromSlash(mode))
 	}
-	selection, found, err := resume.Select(outputDir, mode, time.Duration(loaded.Config.Resume.MaxAgeHours)*time.Hour)
+	selection, found, err := resume.Select(outputDir, mode, loaded.Config.Resume.Strategy, time.Duration(loaded.Config.Resume.MaxAgeHours)*time.Hour)
 	if err != nil {
 		return err
 	}
-	outputPath := report.DefaultPath(outputDir, sanitize(loaded.Config.Project.Name))
+	outputPath := report.DefaultPath(outputDir, sanitize(loaded.Config.Project.TargetCharacter), sanitize(loaded.Config.Project.Name))
 	if loaded.Config.Output.Path != "" {
 		outputPath = loaded.Config.Output.Path
 		if !filepath.IsAbs(outputPath) {
@@ -147,7 +147,10 @@ func run(root string, opts Options) error {
 		}
 	}
 	results := make(map[string]domain.RunResult)
-	if loaded.Config.Resume.Strategy != "ignore" && found {
+	if found {
+		if !resume.SameSimulation(checkpoint, selection.Checkpoint) {
+			return fmt.Errorf("resume file %s has a different sim config or engine; use -resume off and a different output path to start a new result", selection.Path)
+		}
 		useResume := resume.Compatible(checkpoint, selection.Checkpoint)
 		if !useResume && selection.Explicit {
 			fmt.Printf("Explicit resume file will be merged despite project metadata differences: %s\n", selection.Path)
@@ -321,9 +324,6 @@ func sanitize(value string) string {
 	value = replacer.Replace(value)
 	for strings.Contains(value, "__") {
 		value = strings.ReplaceAll(value, "__", "_")
-	}
-	if value == "" {
-		return "project"
 	}
 	return value
 }

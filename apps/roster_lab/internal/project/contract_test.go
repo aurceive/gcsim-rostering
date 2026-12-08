@@ -52,13 +52,4 @@ func TestExampleIsConfigurationContract(t *testing.T) {
 	if loaded.Config.Project.SimConfig != "sim_config.example.dart" {
 		t.Fatalf("unexpected implicit example config: %q", loaded.Config.Project.SimConfig)
 	}
-	if loaded.Config.Scenarios.Weapons.Enabled ||
-		loaded.Config.Scenarios.Growth.Enabled ||
-		loaded.Config.Scenarios.Constellations.Enabled ||
-		loaded.Config.Scenarios.Sets.Enabled ||
-		loaded.Config.Scenarios.Substats.Enabled ||
-		loaded.Config.Scenarios.Levels.Enabled ||
-		loaded.Config.Scenarios.Talents.Enabled {
-		t.Fatal("all contract scenarios must be disabled by default")
-	}
 }

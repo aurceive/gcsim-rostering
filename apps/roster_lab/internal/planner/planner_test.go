@@ -63,6 +63,84 @@ func TestWeaponPlannerKeepsExplicitWeaponsBelowMinimumRarity(t *testing.T) {
 	}
 }
 
+func TestWeaponPlannerUsesAvailableWeaponsInsteadOfEquipped(t *testing.T) {
+	metadata := engine.Metadata{
+		Weapons: map[string]engine.Weapon{
+			"three":    {Rarity: 3, WeaponClass: "BOW"},
+			"crafted":  {Rarity: 4, WeaponClass: "BOW"},
+			"limited":  {Rarity: 4, WeaponClass: "BOW"},
+			"standard": {Rarity: 5, WeaponClass: "BOW"},
+			"equipped": {Rarity: 5, WeaponClass: "BOW"},
+		},
+		Characters: map[string]engine.Character{"fischl": {WeaponClass: "BOW"}},
+	}
+	project := domain.ProjectConfig{
+		Project: domain.Project{TargetCharacter: "fischl"},
+		Scenarios: domain.Scenarios{Weapons: domain.WeaponScenario{
+			ScenarioBase: domain.ScenarioBase{Enabled: true},
+			Items: domain.WeaponSelection{Items: []string{
+				"three", "crafted", "limited", "standard",
+			}},
+		}},
+	}
+	sources := map[string][]string{
+		"crafted": {"Ковка"}, "limited": {"БП"}, "standard": {"Стандартная молитва"},
+	}
+	plans, err := Build(Context{Config: strings.Replace(plannerConfig, "favoniuswarbow", "equipped", 1), Project: project, Metadata: metadata, Sources: sources})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range plans[0].Specs {
+		key := spec.Mutations[0].Values[0]
+		if key == "equipped" {
+			t.Fatal("equipped weapon must not be added as the baseline")
+		}
+		want := key != "limited"
+		if spec.Baseline != want || spec.WeaponAvailable != want {
+			t.Fatalf("unexpected availability for %s: %#v", key, spec)
+		}
+	}
+}
+
+func TestWeaponPlannerExplicitBaselineWithoutRefineIncludesAllSelectedRefines(t *testing.T) {
+	metadata := engine.Metadata{
+		Weapons:    map[string]engine.Weapon{"limited": {Rarity: 4, WeaponClass: "BOW"}},
+		Characters: map[string]engine.Character{"fischl": {WeaponClass: "BOW"}},
+	}
+	project := domain.ProjectConfig{
+		Project: domain.Project{TargetCharacter: "fischl"},
+		Scenarios: domain.Scenarios{Weapons: domain.WeaponScenario{
+			ScenarioBase: domain.ScenarioBase{Enabled: true},
+			Items:        domain.WeaponSelection{Items: []string{"limited 1"}},
+			Available:    "limited",
+		}},
+	}
+	plans, err := Build(Context{Project: project, Metadata: metadata, Sources: map[string][]string{"limited": {"БП"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans[0].Specs) != 2 || !plans[0].Specs[0].Baseline || !plans[0].Specs[1].Baseline {
+		t.Fatalf("expected both refines to be baseline candidates: %#v", plans[0].Specs)
+	}
+}
+
+func TestGrowthPlannerPreservesMainStatsForReport(t *testing.T) {
+	project := domain.ProjectConfig{
+		Project: domain.Project{TargetCharacter: "fischl"},
+		Scenarios: domain.Scenarios{Growth: domain.GrowthScenario{
+			ScenarioBase: domain.ScenarioBase{Enabled: true},
+			MainStats:    domain.MainStats{Sands: []string{"atk%=0.466"}, Goblet: []string{"electro%=0.466"}, Circlet: []string{"cr=0.311"}},
+		}},
+	}
+	plans, err := Build(Context{Project: project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plans[0].Specs[0].MainStats != "atk%=0.466 electro%=0.466 cr=0.311" {
+		t.Fatalf("main stats missing from plan: %#v", plans[0].Specs[0])
+	}
+}
+
 func TestTalentPlannerUsesCurrentDefaultMatrix(t *testing.T) {
 	project := domain.ProjectConfig{
 		Version: domain.FormatVersion,

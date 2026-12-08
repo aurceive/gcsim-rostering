@@ -2,8 +2,11 @@ package resume
 
 import (
 	"bufio"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/genshinsim/gcsim/apps/roster_lab/internal/domain"
 )
@@ -58,5 +61,40 @@ func TestBetterResultUsesScenarioTarget(t *testing.T) {
 	}
 	if BetterResult(charWorse, previous, domain.TargetCharDPS) {
 		t.Fatal("char target should retain higher previous Char DPS")
+	}
+}
+
+func TestSameSimulationRejectsDifferentOrMissingIdentity(t *testing.T) {
+	base := Checkpoint{SimHash: "sim", EngineName: "gcsim", EnginePath: "engine"}
+	for _, test := range []struct {
+		name  string
+		other Checkpoint
+		want  bool
+	}{
+		{"same simulation", base, true},
+		{"different config", Checkpoint{SimHash: "other", EngineName: "gcsim", EnginePath: "engine"}, false},
+		{"different engine", Checkpoint{SimHash: "sim", EngineName: "other", EnginePath: "engine"}, false},
+		{"different engine path", Checkpoint{SimHash: "sim", EngineName: "gcsim", EnginePath: "other"}, false},
+		{"missing identity", Checkpoint{}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := SameSimulation(base, test.other); got != test.want {
+				t.Fatalf("SameSimulation = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestIgnoreStrategyDoesNotReadInvalidCheckpoint(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "invalid.ods")
+	if err := os.WriteFile(path, []byte("not an ODS"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Select(dir, "auto", "skip", time.Hour); err == nil {
+		t.Fatal("expected invalid checkpoint to fail with skip strategy")
+	}
+	if _, found, err := Select(dir, "auto", "ignore", time.Hour); err != nil || found {
+		t.Fatalf("ignore should not read checkpoint: found=%v err=%v", found, err)
 	}
 }

@@ -142,9 +142,109 @@ func TestScenarioTitleShowsStableCharacterLevelAndConstellation(t *testing.T) {
 }
 
 func TestDefaultPathUsesRLShortName(t *testing.T) {
-	path := report.DefaultPath(`output\roster_lab`, "demo")
-	if !strings.Contains(filepath.Base(path), "_rl_demo.ods") {
-		t.Fatalf("unexpected report filename: %s", path)
+	for _, test := range []struct {
+		character string
+		name      string
+		suffix    string
+	}{
+		{"tsaritsa", "demo", "_rl_tsaritsa_demo.ods"},
+		{"tsaritsa", "", "_rl_tsaritsa.ods"},
+		{"", "demo", "_rl_demo.ods"},
+		{"", "", "_rl.ods"},
+	} {
+		path := report.DefaultPath(`output\roster_lab`, test.character, test.name)
+		if !strings.HasSuffix(filepath.Base(path), test.suffix) {
+			t.Errorf("unexpected report filename: %s; want suffix %s", path, test.suffix)
+		}
+	}
+}
+
+func TestWeaponReportUsesAvailableBaselineAndFallsBackToOverall(t *testing.T) {
+	tests := []struct {
+		name      string
+		available bool
+		want      string
+	}{
+		{"available baseline", true, "150.0%"},
+		{"no available weapons", false, "100.0%"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			plans := []domain.Plan{{Scenario: "weapons", Specs: []domain.RunSpec{
+				{Key: "available", VariantName: "kqms", BaselineGroup: "kqms", DisplayName: "Available", WeaponRefine: 5, Baseline: test.available, WeaponAvailable: test.available},
+				{Key: "limited", VariantName: "kqms", BaselineGroup: "kqms", DisplayName: "Limited", WeaponRefine: 1},
+			}}}
+			results := map[string]domain.RunResult{
+				"available": {Status: domain.RunCompleted, TeamDPS: 100, CharDPS: 50},
+				"limited":   {Status: domain.RunCompleted, TeamDPS: 150, CharDPS: 75},
+			}
+			path := filepath.Join(t.TempDir(), "result.ods")
+			if err := report.Write(path, plans, results, resume.Checkpoint{}, report.SourceFiles{}); err != nil {
+				t.Fatal(err)
+			}
+			workbook, err := ods.Read(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := workbook.Sheets[1].Rows[3]
+			if row[0] != "Limited" || row[3] != test.want {
+				t.Fatalf("unexpected weapon benchmark row: %#v", row)
+			}
+		})
+	}
+}
+
+func TestWeaponBaselineUsesBestMainStatsByTarget(t *testing.T) {
+	plans := []domain.Plan{{Scenario: "weapons", Specs: []domain.RunSpec{
+		{Key: "team", VariantName: "kqms", BaselineGroup: "kqms", DisplayName: "Available", WeaponRefine: 5, Baseline: true, WeaponAvailable: true, Target: domain.TargetTeamDPS},
+		{Key: "char", VariantName: "kqms", BaselineGroup: "kqms", DisplayName: "Available", WeaponRefine: 5, Baseline: true, WeaponAvailable: true, Target: domain.TargetTeamDPS},
+		{Key: "other", VariantName: "kqms", BaselineGroup: "kqms", DisplayName: "Other", WeaponRefine: 1, Target: domain.TargetTeamDPS},
+	}}}
+	results := map[string]domain.RunResult{
+		"team":  {Status: domain.RunCompleted, TeamDPS: 100, CharDPS: 50},
+		"char":  {Status: domain.RunCompleted, TeamDPS: 90, CharDPS: 100},
+		"other": {Status: domain.RunCompleted, TeamDPS: 150, CharDPS: 75},
+	}
+	path := filepath.Join(t.TempDir(), "result.ods")
+	if err := report.Write(path, plans, results, resume.Checkpoint{}, report.SourceFiles{}); err != nil {
+		t.Fatal(err)
+	}
+	workbook, err := ods.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := workbook.Sheets[1].Rows[3]
+	if row[0] != "Other" || row[3] != "150.0%" || row[5] != "150.0%" {
+		t.Fatalf("unexpected target-selected baseline: %#v", row)
+	}
+}
+
+func TestGrowthReportIncludesMainStatsAndLegacyBaselines(t *testing.T) {
+	plans := []domain.Plan{{Scenario: "growth", Specs: []domain.RunSpec{
+		{Key: "low-1", SortGroup: "low", MainStats: "atk%=0.466 electro%=0.466 cr=0.311", Target: domain.TargetTeamDPS},
+		{Key: "low-2", SortGroup: "low", MainStats: "er=0.518 electro%=0.466 cd=0.622", Target: domain.TargetTeamDPS},
+		{Key: "high", SortGroup: "high", MainStats: "atk%=0.466 electro%=0.466 cr=0.311", Target: domain.TargetTeamDPS},
+	}}}
+	results := map[string]domain.RunResult{
+		"low-1": {Status: domain.RunCompleted, TeamDPS: 100, CharDPS: 50},
+		"low-2": {Status: domain.RunCompleted, TeamDPS: 120, CharDPS: 60},
+		"high":  {Status: domain.RunCompleted, TeamDPS: 180, CharDPS: 90},
+	}
+	path := filepath.Join(t.TempDir(), "growth.ods")
+	if err := report.Write(path, plans, results, resume.Checkpoint{}, report.SourceFiles{}); err != nil {
+		t.Fatal(err)
+	}
+	workbook, err := ods.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := workbook.Sheets[1].Rows
+	if summary[2][0] != "high" || summary[2][4] != "150.0%" || summary[3][2] != "ER ELECTRO% CD" || summary[3][4] != "100.0%" {
+		t.Fatalf("unexpected growth summary: %#v", summary)
+	}
+	full := workbook.Sheets[2].Rows
+	if full[2][4] != "150.0%" || full[3][4] != "100.0%" || full[4][4] != "83.3%" {
+		t.Fatalf("unexpected growth full percentages: %#v", full)
 	}
 }
 

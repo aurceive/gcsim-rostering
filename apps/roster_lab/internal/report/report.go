@@ -113,6 +113,17 @@ func standardScenarioSheet(plan domain.Plan, results map[string]domain.RunResult
 	}
 	rows := [][]string{headers}
 	teamBase, charBase := baseline(plan.Specs, results)
+	if plan.Scenario == "growth" && len(plan.Specs) > 0 {
+		team, char := 0, 0
+		for _, spec := range plan.Specs {
+			result := results[spec.Key]
+			if spec.SortGroup == plan.Specs[0].SortGroup && result.Status == domain.RunCompleted {
+				team = max(team, result.TeamDPS)
+				char = max(char, result.CharDPS)
+			}
+		}
+		teamBase[""], charBase[""] = team, char
+	}
 	for _, spec := range sortSpecsByResult(plan.Specs, results) {
 		result := results[spec.Key]
 		row := []string{spec.Section, spec.Label, string(result.Status), number(result.TeamDPS), percent(result.TeamDPS, teamBase[spec.BaselineGroup], result.Status), number(result.CharDPS), percent(result.CharDPS, charBase[spec.BaselineGroup], result.Status), float(result.ER)}
@@ -198,7 +209,8 @@ func growthSummarySheet(plan domain.Plan, results map[string]domain.RunResult, s
 	for _, spec := range plan.Specs {
 		key := spec.SortGroup + "/" + spec.BaselineGroup
 		previous, ok := best[key]
-		if !ok || metric(results[spec.Key], spec.Target) > metric(results[previous.Key], previous.Target) {
+		if !ok || (results[spec.Key].Status == domain.RunCompleted &&
+			(results[previous.Key].Status != domain.RunCompleted || metric(results[spec.Key], spec.Target) > metric(results[previous.Key], previous.Target))) {
 			best[key] = spec
 		}
 	}
@@ -212,11 +224,23 @@ func growthSummarySheet(plan domain.Plan, results map[string]domain.RunResult, s
 		headers = append(headers[:8], "Sim Config", "Error")
 	}
 	rows := [][]string{headers}
-	teamBase, charBase := baseline(plan.Specs, results)
+	teamBase, charBase := 0, 0
+	for _, spec := range best {
+		result := results[spec.Key]
+		if result.Status != domain.RunCompleted {
+			continue
+		}
+		if result.TeamDPS > 0 && (teamBase == 0 || result.TeamDPS < teamBase) {
+			teamBase = result.TeamDPS
+		}
+		if result.CharDPS > 0 && (charBase == 0 || result.CharDPS < charBase) {
+			charBase = result.CharDPS
+		}
+	}
 	for _, key := range keys {
 		spec := best[key]
 		result := results[spec.Key]
-		row := []string{spec.SortGroup, spec.BaselineGroup, mainStatCodes(spec.MainStats), number(result.TeamDPS), percent(result.TeamDPS, teamBase[spec.BaselineGroup], result.Status), number(result.CharDPS), percent(result.CharDPS, charBase[spec.BaselineGroup], result.Status), float(result.ER)}
+		row := []string{spec.SortGroup, spec.BaselineGroup, mainStatCodes(spec.MainStats), number(result.TeamDPS), percent(result.TeamDPS, teamBase, result.Status), number(result.CharDPS), percent(result.CharDPS, charBase, result.Status), float(result.ER)}
 		if withConfig {
 			row = append(row, result.SimulatorConfig)
 		}
@@ -302,15 +326,45 @@ func weaponsSheet(plan domain.Plan, results map[string]domain.RunResult, specs m
 	}
 
 	byVariant := make(map[string][]*weaponGroup, len(variantOrder))
-	teamBase, charBase := baseline(plan.Specs, results)
+	teamBase, charBase := make(map[string]int), make(map[string]int)
+	availableTeam, availableChar := make(map[string]int), make(map[string]int)
+	overallTeam, overallChar := make(map[string]int), make(map[string]int)
 	for _, group := range grouped {
 		sort.SliceStable(group.rows, func(i, j int) bool {
+			if (group.rows[i].result.Status == domain.RunCompleted) != (group.rows[j].result.Status == domain.RunCompleted) {
+				return group.rows[i].result.Status == domain.RunCompleted
+			}
 			return metric(group.rows[i].result, group.target) > metric(group.rows[j].result, group.target)
 		})
+		best := group.rows[0]
+		if best.result.Status == domain.RunCompleted {
+			key := best.spec.BaselineGroup
+			overallTeam[key] = max(overallTeam[key], best.result.TeamDPS)
+			overallChar[key] = max(overallChar[key], best.result.CharDPS)
+			if best.spec.WeaponAvailable {
+				availableTeam[key] = max(availableTeam[key], best.result.TeamDPS)
+				availableChar[key] = max(availableChar[key], best.result.CharDPS)
+			}
+			if best.spec.Baseline {
+				teamBase[key] = max(teamBase[key], best.result.TeamDPS)
+				charBase[key] = max(charBase[key], best.result.CharDPS)
+			}
+		}
 		if len(group.rows)-1 > maxAlternatives {
 			maxAlternatives = len(group.rows) - 1
 		}
 		byVariant[group.variant] = append(byVariant[group.variant], group)
+	}
+	for _, group := range variantOrder {
+		if teamBase[group] == 0 && charBase[group] == 0 {
+			teamBase[group], charBase[group] = availableTeam[group], availableChar[group]
+		}
+		if teamBase[group] == 0 {
+			teamBase[group] = overallTeam[group]
+		}
+		if charBase[group] == 0 {
+			charBase[group] = overallChar[group]
+		}
 	}
 	for _, variant := range variantOrder {
 		sort.SliceStable(byVariant[variant], func(i, j int) bool {
@@ -597,6 +651,13 @@ func float(value float64) string {
 	return fmt.Sprintf("%.4f", value)
 }
 
-func DefaultPath(outputDir, name string) string {
-	return filepath.Join(outputDir, fmt.Sprintf("%s_rl_%s.ods", time.Now().Format("20060102"), name))
+func DefaultPath(outputDir, character, name string) string {
+	filename := time.Now().Format("20060102") + "_rl"
+	if character != "" {
+		filename += "_" + character
+	}
+	if name != "" {
+		filename += "_" + name
+	}
+	return filepath.Join(outputDir, filename+".ods")
 }

@@ -9,7 +9,7 @@
 version: 1 # Required; currently the only supported version.
 
 project:
-  name: roster_lab_demo # Required; used in the output filename.
+  name: roster_lab_demo # Optional; appended to the output filename after target_character.
   target_character: arlecchino # Optional for team-only growth; otherwise required.
   # sim_config: custom_sim_config.dart # Default: adjacent sim_config.dart (or example).
   # Relative paths are resolved from this YAML file's directory; absolute paths work too.
@@ -65,6 +65,7 @@ resume:
   # path: output/roster_lab/base.ods # Explicit base checkpoint.
   # Completed runs are reused; failed runs are repeated. auto/all prompt when
   # project metadata differs; an explicit path merges without a prompt.
+  # A different sim config or engine cannot be resumed.
 
 # Scenarios are independent, not cross-multiplied; enabled defaults to false.
 # Every scenario can override target, optimize_substats and optimizer_variants
@@ -75,8 +76,10 @@ scenarios:
     # target: char_dps
     # optimize_substats: false
 
-    available_weapon: deathmatch 1 # Baseline; default: equipped weapon.
+    available_weapon: deathmatch 1 # Explicit baseline.
     # available_weapon: deathmatch # Refine is optional.
+    # By default, the best available weapon is the baseline. Availability follows
+    # weapon_sources_ru.yaml; if none is available, the best result is used.
     minimum_rarity: 5 # Default: 3; explicit items may be below the threshold.
     # minimum_rarity: 3
 

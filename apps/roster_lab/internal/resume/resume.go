@@ -33,7 +33,10 @@ type Selection struct {
 	Explicit   bool
 }
 
-func Select(outputDir, mode string, maxAge time.Duration) (Selection, bool, error) {
+func Select(outputDir, mode, strategy string, maxAge time.Duration) (Selection, bool, error) {
+	if strategy == "ignore" {
+		return Selection{}, false, nil
+	}
 	mode = strings.TrimSpace(mode)
 	if mode == "" || mode == "auto" {
 		mode = "auto"
@@ -117,6 +120,11 @@ func Read(path string) (Checkpoint, error) {
 func Compatible(current, previous Checkpoint) bool {
 	return current.ProjectName == previous.ProjectName &&
 		current.ConfigHash == previous.ConfigHash &&
+		SameSimulation(current, previous)
+}
+
+func SameSimulation(current, previous Checkpoint) bool {
+	return current.SimHash != "" && current.EnginePath != "" &&
 		current.SimHash == previous.SimHash &&
 		current.EngineName == previous.EngineName &&
 		current.EnginePath == previous.EnginePath

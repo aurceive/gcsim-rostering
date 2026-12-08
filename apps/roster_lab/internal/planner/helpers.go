@@ -146,12 +146,8 @@ func mainStatCombos(stats domain.MainStats) ([]string, error) {
 
 func refinesFor(item engine.Weapon, sources []string) []int {
 	if item.Rarity == 4 {
-		for _, source := range sources {
-			switch source {
-			case "БП", "Ивентовая оружейная молитва", "Магазин Паймон":
-			default:
-				return []int{5}
-			}
+		if hasNonLimitedSource(sources) {
+			return []int{5}
 		}
 		return []int{1, 5}
 	}
@@ -161,16 +157,19 @@ func refinesFor(item engine.Weapon, sources []string) []int {
 	return []int{5}
 }
 
-func defaultRefineFor(item engine.Weapon, sources []string) int {
-	refines := refinesFor(item, sources)
-	return refines[len(refines)-1]
+func hasNonLimitedSource(sources []string) bool {
+	for _, source := range sources {
+		switch source {
+		case "БП", "Ивентовая оружейная молитва", "Магазин Паймон":
+		default:
+			return true
+		}
+	}
+	return false
 }
 
-func baselineRefine(item engine.Weapon, override int, sources []string) int {
-	if override > 0 {
-		return override
-	}
-	return defaultRefineFor(item, sources)
+func isAvailableWeapon(item engine.Weapon, sources []string) bool {
+	return item.Rarity == 3 || (item.Rarity == 4 || item.Rarity == 5) && hasNonLimitedSource(sources)
 }
 
 func resolveWeapons(raw []string, metadata engine.Metadata, weaponClass string) (map[string][]int, error) {

@@ -85,6 +85,12 @@ func (s *WeaponSelection) UnmarshalYAML(value *yaml.Node) error {
 			Append bool     `yaml:"append"`
 			Items  []string `yaml:"items"`
 		}
+		for i := 0; i < len(value.Content); i += 2 {
+			key := value.Content[i].Value
+			if key != "append" && key != "items" {
+				return fmt.Errorf("weapons.items: unknown key %q", key)
+			}
+		}
 		if err := value.Decode(&raw); err != nil {
 			return err
 		}
@@ -153,9 +159,6 @@ type SubstatsScenario struct {
 func (c *ProjectConfig) Validate() error {
 	if c.Version != FormatVersion {
 		return fmt.Errorf("version: expected %d, got %d", FormatVersion, c.Version)
-	}
-	if strings.TrimSpace(c.Project.Name) == "" {
-		return fmt.Errorf("project.name is required")
 	}
 	if strings.TrimSpace(c.Project.TargetCharacter) == "" {
 		requiresCharacter := c.Scenarios.Weapons.Enabled ||

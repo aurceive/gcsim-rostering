@@ -39,6 +39,7 @@ type RunSpec struct {
 	VariantName       string         `json:"variant_name,omitempty"`
 	DisplayName       string         `json:"display_name,omitempty"`
 	WeaponRefine      int            `json:"weapon_refine,omitempty"`
+	WeaponAvailable   bool           `json:"weapon_available,omitempty"`
 	MainStats         string         `json:"main_stats,omitempty"`
 	Additional        int            `json:"additional,omitempty"`
 	LevelsByCharacter map[string]int `json:"levels_by_character,omitempty"`

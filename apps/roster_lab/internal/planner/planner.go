@@ -52,14 +52,6 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 	if !ok {
 		return domain.Plan{}, true, fmt.Errorf("weapons: character %q missing from engine metadata", char)
 	}
-	equipped, err := configedit.ParseEquippedWeapon(ctx.Config, char)
-	if err != nil {
-		return domain.Plan{}, true, err
-	}
-	weapon, ok := ctx.Metadata.Aliases[equipped]
-	if !ok {
-		weapon = equipped
-	}
 	weaponClass := charInfo.WeaponClass
 	if ctx.WeaponClassOverride != "" {
 		weaponClass = ctx.WeaponClassOverride
@@ -123,16 +115,11 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 			}
 			availableRefine = refs[available][0]
 			requests[available] = appendUniqueInt(requests[available], availableRefine)
+		} else if requested := requests[available]; len(requested) > 0 {
+			for _, refine := range refinesFor(ctx.Metadata.Weapons[available], ctx.Sources[available]) {
+				requests[available] = appendUniqueInt(requests[available], refine)
+			}
 		}
-		seen := false
-		for _, item := range selected {
-			seen = seen || item == available
-		}
-		if !seen {
-			selected = append(selected, available)
-		}
-	} else {
-		available = weapon
 		seen := false
 		for _, item := range selected {
 			seen = seen || item == available
@@ -169,13 +156,13 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 						Optimize: optimize, OptimizerOptions: variant.Options, TalentLevel: variant.TalentLevel,
 						SortGroup:   weaponKey + "/r" + strconv.Itoa(refine) + "/" + variant.Name,
 						VariantName: variant.Name, DisplayName: ctx.Metadata.WeaponNames[weaponKey],
-						WeaponRefine: refine, MainStats: stats,
+						WeaponRefine: refine, WeaponAvailable: isAvailableWeapon(item, ctx.Sources[weaponKey]), MainStats: stats,
 						Mutations: []domain.Mutation{{
 							Type: domain.MutationWeapon, Character: char,
 							Values: []string{weaponKey, strconv.Itoa(refine)},
 						}},
 						Label:         fmt.Sprintf("%s R%d [%s] %s", weaponKey, refine, variant.Name, statsLabel(stats)),
-						Baseline:      weaponKey == available && refine == baselineRefine(item, availableRefine, ctx.Sources[weaponKey]),
+						Baseline:      (available == "" && isAvailableWeapon(item, ctx.Sources[weaponKey])) || (weaponKey == available && (availableRefine == 0 || refine == availableRefine)),
 						BaselineGroup: variant.Name,
 					}
 					if stats != "" {
@@ -221,7 +208,7 @@ func buildGrowth(ctx Context) (domain.Plan, bool, error) {
 			spec := domain.RunSpec{
 				Scenario: "growth", Character: ctx.Project.Project.TargetCharacter, Scope: domain.ScopeCharacter, Target: target, Optimize: optimize,
 				OptimizerOptions: level.Options, TalentLevel: level.TalentLevel,
-				SortGroup: level.Name, Label: level.Name + " " + statsLabel(mainStats),
+				SortGroup: level.Name, MainStats: mainStats, Label: level.Name + " " + statsLabel(mainStats),
 			}
 			if mainStats != "" {
 				if ctx.Project.Project.TargetCharacter == "" {
@@ -309,7 +296,7 @@ func buildConstellations(ctx Context) (domain.Plan, bool, error) {
 				labels = append(labels, fmt.Sprintf("%s C%d", char, combination.Levels[char]))
 			}
 			spec := domain.RunSpec{
-				Scenario: "constellations", Scope: scope, Target: target, Optimize: optimize,
+				Scenario: "constellations", Character: ctx.Project.Project.TargetCharacter, Scope: scope, Target: target, Optimize: optimize,
 				OptimizerOptions: variant.Options, TalentLevel: variant.TalentLevel,
 				Label:    strings.Join(labels, ", ") + " [" + variant.Name + "]",
 				Baseline: combination.Additional == 0, Additional: combination.Additional,
