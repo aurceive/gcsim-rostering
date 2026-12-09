@@ -118,6 +118,7 @@ type WeaponScenario struct {
 	ScenarioBase  `yaml:",inline"`
 	MinimumRarity int             `yaml:"minimum_rarity"`
 	Items         WeaponSelection `yaml:"items"`
+	Exclude       []string        `yaml:"exclude"`
 	Available     string          `yaml:"available_weapon"`
 	MainStats     MainStats       `yaml:"main_stats"`
 }

@@ -95,13 +95,6 @@ func run(root string, opts Options) error {
 		if err != nil {
 			return err
 		}
-		ready, err := ensureWeaponSources(root, weaponClass, metadata, sources)
-		if err != nil {
-			return err
-		}
-		if !ready {
-			return fmt.Errorf("weapon sources are incomplete; fill the generated entries and rerun")
-		}
 	}
 	plans, err := planner.Build(planner.Context{
 		Config: string(loaded.SimRaw), Project: loaded.Config,
@@ -112,6 +105,15 @@ func run(root string, opts Options) error {
 	}
 	if len(plans) == 0 {
 		return fmt.Errorf("no scenarios are enabled")
+	}
+	if loaded.Config.Scenarios.Weapons.Enabled {
+		ready, err := ensureWeaponSources(root, plans, metadata, sources)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return fmt.Errorf("weapon sources are incomplete; fill the generated entries and rerun")
+		}
 	}
 	charIndex := -1
 	if loaded.Config.Project.TargetCharacter != "" {
@@ -404,11 +406,28 @@ func resolveWeaponClass(simConfig, char string, metadata engine.Metadata, input 
 	}
 }
 
-func ensureWeaponSources(root, weaponClass string, metadata engine.Metadata, sources map[string][]string) (bool, error) {
+func ensureWeaponSources(root string, plans []domain.Plan, metadata engine.Metadata, sources map[string][]string) (bool, error) {
 	path := filepath.Join(root, "data", "weapon_sources_ru.yaml")
+	selected := make(map[string]bool)
+	for _, plan := range plans {
+		if plan.Scenario != "weapons" {
+			continue
+		}
+		for _, spec := range plan.Specs {
+			for _, mutation := range spec.Mutations {
+				if mutation.Type == domain.MutationWeapon && len(mutation.Values) == 2 {
+					selected[mutation.Values[0]] = true
+				}
+			}
+		}
+	}
 	var stubs []string
-	for key, weapon := range metadata.Weapons {
-		if weapon.WeaponClass != weaponClass || weapon.Rarity != 4 {
+	for key := range selected {
+		weapon, ok := metadata.Weapons[key]
+		if !ok {
+			return false, fmt.Errorf("selected weapon %q is missing from engine metadata", key)
+		}
+		if weapon.Rarity != 4 {
 			continue
 		}
 		if _, ok := sources[key]; !ok {
@@ -433,8 +452,8 @@ func ensureWeaponSources(root, weaponClass string, metadata engine.Metadata, sou
 		return false, nil
 	}
 	empty := 0
-	for key, weapon := range metadata.Weapons {
-		if weapon.WeaponClass == weaponClass && weapon.Rarity == 4 && len(sources[key]) == 0 {
+	for key := range selected {
+		if metadata.Weapons[key].Rarity == 4 && len(sources[key]) == 0 {
 			empty++
 		}
 	}

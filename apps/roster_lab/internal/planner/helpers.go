@@ -173,6 +173,42 @@ func isAvailableWeapon(item engine.Weapon, sources []string) bool {
 	return item.Rarity == 3 || (item.Rarity == 4 || item.Rarity == 5) && hasNonLimitedSource(sources)
 }
 
+type weaponExclusion struct {
+	All     bool
+	Refines map[int]bool
+}
+
+func resolveWeaponExclusions(raw []string, metadata engine.Metadata, weaponClass string) (map[string]weaponExclusion, error) {
+	result := make(map[string]weaponExclusion)
+	for _, entry := range raw {
+		resolved, err := resolveWeapons([]string{entry}, metadata, weaponClass)
+		if err != nil {
+			return nil, err
+		}
+		if len(resolved) != 1 {
+			return nil, fmt.Errorf("empty weapon exclusion")
+		}
+		key := firstKey(resolved)
+		exclusion := result[key]
+		if len(resolved[key]) == 0 {
+			exclusion.All = true
+		} else {
+			if exclusion.Refines == nil {
+				exclusion.Refines = make(map[int]bool)
+			}
+			for _, refine := range resolved[key] {
+				exclusion.Refines[refine] = true
+			}
+		}
+		result[key] = exclusion
+	}
+	return result, nil
+}
+
+func (e weaponExclusion) excludes(refine int) bool {
+	return e.All || e.Refines[refine]
+}
+
 func resolveWeapons(raw []string, metadata engine.Metadata, weaponClass string) (map[string][]int, error) {
 	names := make(map[string]string, len(metadata.WeaponNames))
 	ambiguous := make(map[string]bool)

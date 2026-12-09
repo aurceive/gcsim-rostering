@@ -98,6 +98,14 @@ scenarios:
     #   items:
     #     - deathmatch 1
 
+    # Exclude whole weapons or specific refines from new runs, including items
+    # explicitly selected above. Engine keys and exact Russian names are accepted.
+    # exclude:
+    #   - deathmatch       # All refines.
+    #   - Небесное крыло 2 3 # Only R2 and R3.
+    # Excluding the explicit available_weapon baseline is an error.
+    # Previously saved excluded results remain in the report and checkpoint.
+
     # optimizer_variants:
     #   - name: weapon-only
     #     options:

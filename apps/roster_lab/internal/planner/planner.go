@@ -77,6 +77,10 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 	if err != nil {
 		return domain.Plan{}, true, fmt.Errorf("weapons: %w", err)
 	}
+	exclusions, err := resolveWeaponExclusions(cfg.Exclude, ctx.Metadata, weaponClass)
+	if err != nil {
+		return domain.Plan{}, true, fmt.Errorf("weapons.exclude: %w", err)
+	}
 	selected := append([]string(nil), all...)
 	if len(requests) > 0 && !cfg.Items.Append {
 		selected = selected[:0]
@@ -114,6 +118,9 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 				return domain.Plan{}, true, fmt.Errorf("weapons.available_weapon: expected at most one refine")
 			}
 			availableRefine = refs[available][0]
+			if exclusions[available].excludes(availableRefine) {
+				return domain.Plan{}, true, fmt.Errorf("weapons.available_weapon: %s R%d is excluded", available, availableRefine)
+			}
 			requests[available] = appendUniqueInt(requests[available], availableRefine)
 		} else if requested := requests[available]; len(requested) > 0 {
 			for _, refine := range refinesFor(ctx.Metadata.Weapons[available], ctx.Sources[available]) {
@@ -141,6 +148,7 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 		variants = []domain.OptimizerVariant{{Name: "kqms"}}
 	}
 	plan := domain.Plan{Scenario: "weapons"}
+	availablePlanned := false
 	for _, weaponKey := range selected {
 		item := ctx.Metadata.Weapons[weaponKey]
 		requestRefines := requests[weaponKey]
@@ -149,6 +157,12 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 			refines = append([]int(nil), requestRefines...)
 		}
 		for _, refine := range refines {
+			if exclusions[weaponKey].excludes(refine) {
+				continue
+			}
+			if weaponKey == available && (availableRefine == 0 || availableRefine == refine) {
+				availablePlanned = true
+			}
 			for _, variant := range variants {
 				for _, stats := range mainStats {
 					spec := domain.RunSpec{
@@ -175,6 +189,12 @@ func buildWeapons(ctx Context) (domain.Plan, bool, error) {
 				}
 			}
 		}
+	}
+	if available != "" && !availablePlanned {
+		return domain.Plan{}, true, fmt.Errorf("weapons.available_weapon: all selected refines of %s are excluded", available)
+	}
+	if len(cfg.Exclude) > 0 && len(plan.Specs) == 0 {
+		return domain.Plan{}, true, fmt.Errorf("weapons.exclude: no weapon runs remain")
 	}
 	return plan, true, nil
 }
