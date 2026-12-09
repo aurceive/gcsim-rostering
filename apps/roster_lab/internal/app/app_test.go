@@ -65,7 +65,7 @@ func TestRunProgressUsesLastFiveRunsAndResetsPerScenario(t *testing.T) {
 		t.Fatalf("unexpected initial progress: %s", got)
 	}
 	for seconds := 1; seconds <= 6; seconds++ {
-		progress.record(time.Duration(seconds) * time.Second)
+		progress.record(time.Duration(seconds)*time.Second, true)
 	}
 	if got := progress.line(); got != "Progress: 6/10 (60.0%), ETA 16s" {
 		t.Fatalf("ETA must use runs 2..6: %s", got)
@@ -74,12 +74,12 @@ func TestRunProgressUsesLastFiveRunsAndResetsPerScenario(t *testing.T) {
 	if got := progress.line(); got != "Progress: 6/10 (60.0%), ETA unknown" {
 		t.Fatalf("new scenario must reset ETA: %s", got)
 	}
-	progress.record(20 * time.Second)
+	progress.record(20*time.Second, true)
 	if got := progress.line(); got != "Progress: 7/10 (70.0%), ETA 1m0s" {
 		t.Fatalf("ETA must use only the new scenario: %s", got)
 	}
 	for range 3 {
-		progress.record(time.Second)
+		progress.record(time.Second, true)
 	}
 	if got := progress.line(); got != "Progress: 10/10 (100.0%), ETA 0s" {
 		t.Fatalf("unexpected final progress: %s", got)
@@ -100,5 +100,29 @@ func TestUnusedOutputPathPreservesExistingFiles(t *testing.T) {
 	got, err := unusedOutputPath(path)
 	if err != nil || got != filepath.Join(dir, "result_3.ods") {
 		t.Fatalf("unexpected unused output: %q, %v", got, err)
+	}
+}
+
+func TestRunProgressIgnoresFailedAttemptsForETA(t *testing.T) {
+	progress := runProgress{total: 12}
+	progress.record(100*time.Second, false)
+	if got := progress.line(); got != "Progress: 1/12 (8.3%), ETA unknown" {
+		t.Fatalf("failure must not provide an ETA: %s", got)
+	}
+	for seconds := 1; seconds <= 6; seconds++ {
+		progress.record(time.Duration(seconds)*time.Second, true)
+	}
+	progress.record(200*time.Second, false)
+	if got := progress.line(); got != "Progress: 8/12 (66.7%), ETA 16s" {
+		t.Fatalf("ETA must use the last five successes, not failures: %s", got)
+	}
+	progress.beginScenario()
+	progress.record(300*time.Second, false)
+	if got := progress.line(); got != "Progress: 9/12 (75.0%), ETA unknown" {
+		t.Fatalf("failed first attempt must not provide an ETA in a new scenario: %s", got)
+	}
+	progress.record(10*time.Second, true)
+	if got := progress.line(); got != "Progress: 10/12 (83.3%), ETA 20s" {
+		t.Fatalf("ETA must use successful attempts from the new scenario: %s", got)
 	}
 }

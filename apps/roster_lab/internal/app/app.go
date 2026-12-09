@@ -230,17 +230,18 @@ func run(root string, opts Options) error {
 			runStart := time.Now()
 			result := runner.Run(ctx, string(loaded.SimRaw), spec, charIndex)
 			runElapsed += time.Since(runStart)
+			succeeded := result.Status == domain.RunCompleted
+			if !succeeded {
+				fmt.Fprintln(os.Stderr, "FAILED:", result.Error)
+			}
 			if hasPrevious && loaded.Config.Resume.Strategy == "better" && !resume.BetterResult(result, previous, spec.Target) {
 				result = previous
 			}
 			results[spec.Key] = result
-			if result.Status != domain.RunCompleted {
-				fmt.Fprintln(os.Stderr, "FAILED:", result.Error)
-			}
 			if err := save(); err != nil {
 				return err
 			}
-			progress.record(time.Since(runStart))
+			progress.record(time.Since(runStart), succeeded)
 			fmt.Println(progress.line())
 		}
 	}
@@ -315,8 +316,11 @@ func (p *runProgress) beginScenario() {
 	p.recent = p.recent[:0]
 }
 
-func (p *runProgress) record(duration time.Duration) {
+func (p *runProgress) record(duration time.Duration, succeeded bool) {
 	p.attempted++
+	if !succeeded {
+		return
+	}
 	if len(p.recent) == 5 {
 		p.recent = p.recent[1:]
 	}
