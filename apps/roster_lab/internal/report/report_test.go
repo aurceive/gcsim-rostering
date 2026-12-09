@@ -78,6 +78,58 @@ func TestWeaponReportUsesRosterLayoutAndConfigSheetAfterTechnical(t *testing.T) 
 	}
 }
 
+func TestERPercentagesAcrossScenarioSheets(t *testing.T) {
+	plans := []domain.Plan{
+		{Scenario: "weapons", Specs: []domain.RunSpec{
+			{Key: "w1", Scenario: "weapons", VariantName: "one", BaselineGroup: "one", DisplayName: "Bow", WeaponRefine: 1},
+			{Key: "w2", Scenario: "weapons", VariantName: "two", BaselineGroup: "two", DisplayName: "Bow", WeaponRefine: 1},
+		}},
+		{Scenario: "growth", Specs: []domain.RunSpec{{Key: "g", Scenario: "growth", SortGroup: "one"}}},
+		{Scenario: "talents", Specs: []domain.RunSpec{{Key: "t", Scenario: "talents"}}},
+		{Scenario: "levels", Specs: []domain.RunSpec{{Key: "l", Scenario: "levels"}}},
+	}
+	results := map[string]domain.RunResult{}
+	for _, key := range []string{"w1", "w2", "g", "t", "l"} {
+		results[key] = domain.RunResult{Key: key, Status: domain.RunCompleted, TeamDPS: 100, ER: 1.2345}
+	}
+	path := filepath.Join(t.TempDir(), "results.ods")
+	if err := report.Write(path, plans, results, resume.Checkpoint{}, report.SourceFiles{}); err != nil {
+		t.Fatal(err)
+	}
+	workbook, err := ods.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string][]int{
+		"Weapons": {6, 14}, "Weapons Config": {6, 15},
+		"Growth Summary": {7}, "Growth Summary Config": {7},
+		"Growth": {7}, "Growth Config": {7},
+		"Talents": {7}, "Talents Config": {7},
+		"Levels": {7}, "Levels Config": {7},
+	}
+	for _, sheet := range workbook.Sheets {
+		columns, ok := checks[sheet.Name]
+		if !ok {
+			continue
+		}
+		for _, column := range columns {
+			found := false
+			for _, row := range sheet.Rows {
+				if len(row) > column && row[column] == "123.45%" {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("%s column %d: ER percentage missing", sheet.Name, column)
+			}
+		}
+		delete(checks, sheet.Name)
+	}
+	if len(checks) != 0 {
+		t.Fatalf("missing sheets: %v", checks)
+	}
+}
+
 func TestScenarioResultsSortByTargetExceptConstellations(t *testing.T) {
 	plan := []domain.Plan{
 		{Scenario: "growth", Specs: []domain.RunSpec{

@@ -16,8 +16,10 @@ import (
 )
 
 type Sheet struct {
-	Name string
-	Rows [][]string
+	Name              string
+	Rows              [][]string
+	PercentageColumns []int
+	DataStartRow      int
 }
 
 type Workbook struct {
@@ -83,7 +85,12 @@ func Write(path string, workbook Workbook) error {
 		_ = file.Close()
 		return err
 	}
-	content := buildContent(workbook)
+	content, err := buildContent(workbook)
+	if err != nil {
+		_ = zw.Close()
+		_ = file.Close()
+		return err
+	}
 	if err := addDeflated(zw, "content.xml", []byte(content)); err != nil {
 		_ = zw.Close()
 		_ = file.Close()
@@ -181,19 +188,35 @@ func DecodeJSON(value string, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-func buildContent(workbook Workbook) string {
+func buildContent(workbook Workbook) (string, error) {
 	var body strings.Builder
 	body.WriteString(`<?xml version="1.0" encoding="UTF-8"?>`)
-	body.WriteString(`<office:document-content office:version="1.2" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0">`)
-	body.WriteString(`<office:automatic-styles><style:style style:name="grid-cell" style:family="table-cell"><style:table-cell-properties fo:border="0.75pt solid #808080" style:vertical-align="top"/></style:style></office:automatic-styles>`)
+	body.WriteString(`<office:document-content office:version="1.2" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0">`)
+	body.WriteString(`<office:automatic-styles><number:percentage-style style:name="er-percent"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style><style:style style:name="grid-cell" style:family="table-cell"><style:table-cell-properties fo:border="0.75pt solid #808080" style:vertical-align="top"/></style:style><style:style style:name="grid-percent" style:family="table-cell" style:data-style-name="er-percent"><style:table-cell-properties fo:border="0.75pt solid #808080" style:vertical-align="top"/></style:style></office:automatic-styles>`)
 	body.WriteString(`<office:body><office:spreadsheet>`)
 	for _, sheet := range workbook.Sheets {
 		body.WriteString(`<table:table table:name="`)
 		escape(&body, sheet.Name)
 		body.WriteString(`">`)
-		for _, row := range sheet.Rows {
+		percentageColumns := make(map[int]bool, len(sheet.PercentageColumns))
+		for _, column := range sheet.PercentageColumns {
+			percentageColumns[column] = true
+		}
+		for rowIndex, row := range sheet.Rows {
 			body.WriteString(`<table:table-row>`)
-			for _, cell := range row {
+			for column, cell := range row {
+				if rowIndex >= sheet.DataStartRow && percentageColumns[column] && cell != "" {
+					value, err := strconv.ParseFloat(cell, 64)
+					if err != nil {
+						return "", fmt.Errorf("sheet %q row %d column %d: invalid percentage %q: %w", sheet.Name, rowIndex+1, column+1, cell, err)
+					}
+					body.WriteString(`<table:table-cell table:style-name="grid-percent" office:value-type="percentage" office:value="`)
+					escape(&body, cell)
+					body.WriteString(`"><text:p>`)
+					writeParagraph(&body, fmt.Sprintf("%.2f%%", value*100))
+					body.WriteString(`</text:p></table:table-cell>`)
+					continue
+				}
 				body.WriteString(`<table:table-cell table:style-name="grid-cell" office:value-type="string"><text:p>`)
 				writeParagraph(&body, cell)
 				body.WriteString(`</text:p></table:table-cell>`)
@@ -203,7 +226,7 @@ func buildContent(workbook Workbook) string {
 		body.WriteString(`</table:table>`)
 	}
 	body.WriteString(`</office:spreadsheet></office:body></office:document-content>`)
-	return body.String()
+	return body.String(), nil
 }
 
 func writeParagraph(builder *strings.Builder, value string) {

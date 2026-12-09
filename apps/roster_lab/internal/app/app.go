@@ -45,6 +45,7 @@ func Run(opts Options) int {
 }
 
 func run(root string, opts Options) error {
+	started := time.Now()
 	loaded, err := project.Load(root, root, opts.UseExamples, opts.ConfigTable)
 	if err != nil {
 		return err
@@ -69,6 +70,13 @@ func run(root string, opts Options) error {
 		}
 		return nil
 	}
+	var runElapsed time.Duration
+	defer func() {
+		total := time.Since(started)
+		fmt.Printf("Timing: total=%s, app=%s, runs=%s\n",
+			total.Round(time.Second), (total - runElapsed).Round(time.Second), runElapsed.Round(time.Second))
+		fmt.Println("Finished at", time.Now().Format(time.RFC3339))
+	}()
 	engineRoot, err := engine.ResolveRoot(root, loaded.Config.Engine, loaded.Config.EnginePath)
 	if err != nil {
 		return err
@@ -188,40 +196,121 @@ func run(root string, opts Options) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	total, completed := 0, 0
-	for _, plan := range plans {
-		total += len(plan.Specs)
+	logSkippedRuns(os.Stdout, plans, results, loaded.Config.Resume.Strategy)
+	total := logPlan(os.Stdout, plans, results, loaded.Config.Resume.Strategy)
+	progress := runProgress{total: total}
+	if total == 0 {
+		fmt.Println(progress.line())
 	}
 	for _, plan := range plans {
+		progress.beginScenario()
 		for _, spec := range plan.Specs {
 			previous, hasPrevious := results[spec.Key]
-			if loaded.Config.Resume.Strategy == "skip" && hasPrevious && previous.Status == domain.RunCompleted {
-				completed++
-				fmt.Printf("Skipped completed run %d/%d: %s\n", completed, total, spec.Label)
+			if shouldSkip(spec, results, loaded.Config.Resume.Strategy) {
 				continue
 			}
 			if ctx.Err() != nil {
 				fmt.Fprintln(os.Stderr, "Interrupted; completed and failed runs were saved.")
 				return save()
 			}
-			fmt.Printf("Running %d/%d [%s]: %s\n", completed+1, total, plan.Scenario, spec.Label)
+			fmt.Printf("Running %d/%d [%s]: %s\n", progress.attempted+1, total, plan.Scenario, spec.Label)
+			runStart := time.Now()
 			result := runner.Run(ctx, string(loaded.SimRaw), spec, charIndex)
+			runElapsed += time.Since(runStart)
 			if hasPrevious && loaded.Config.Resume.Strategy == "better" && !resume.BetterResult(result, previous, spec.Target) {
 				result = previous
 			}
 			results[spec.Key] = result
-			if result.Status == domain.RunCompleted {
-				completed++
-			} else {
+			if result.Status != domain.RunCompleted {
 				fmt.Fprintln(os.Stderr, "FAILED:", result.Error)
 			}
 			if err := save(); err != nil {
 				return err
 			}
+			progress.record(time.Since(runStart))
+			fmt.Println(progress.line())
 		}
 	}
 	fmt.Println("Exported results to", outputPath)
 	return nil
+}
+
+func shouldSkip(spec domain.RunSpec, results map[string]domain.RunResult, strategy string) bool {
+	result, ok := results[spec.Key]
+	return strategy == "skip" && ok && result.Status == domain.RunCompleted
+}
+
+func logSkippedRuns(output io.Writer, plans []domain.Plan, results map[string]domain.RunResult, strategy string) int {
+	if strategy != "skip" {
+		return 0
+	}
+	count := 0
+	for _, plan := range plans {
+		for _, spec := range plan.Specs {
+			if shouldSkip(spec, results, strategy) {
+				count++
+			}
+		}
+	}
+	if count > 0 {
+		fmt.Fprintf(output, "Skipped %d completed runs.\n", count)
+	}
+	return count
+}
+
+func logPlan(output io.Writer, plans []domain.Plan, results map[string]domain.RunResult, strategy string) int {
+	total, skipped := 0, 0
+	for _, plan := range plans {
+		scenarioSkipped := 0
+		for _, spec := range plan.Specs {
+			if shouldSkip(spec, results, strategy) {
+				scenarioSkipped++
+			}
+		}
+		total += len(plan.Specs)
+		skipped += scenarioSkipped
+		fmt.Fprintf(output, "Plan [%s]: %d runs, %d skipped, %d to run\n",
+			plan.Scenario, len(plan.Specs), scenarioSkipped, len(plan.Specs)-scenarioSkipped)
+	}
+	fmt.Fprintf(output, "Plan total: %d runs, %d skipped, %d to run\n", total, skipped, total-skipped)
+	return total - skipped
+}
+
+type runProgress struct {
+	total     int
+	attempted int
+	recent    []time.Duration
+}
+
+func (p *runProgress) beginScenario() {
+	p.recent = p.recent[:0]
+}
+
+func (p *runProgress) record(duration time.Duration) {
+	p.attempted++
+	if len(p.recent) == 5 {
+		p.recent = p.recent[1:]
+	}
+	p.recent = append(p.recent, duration)
+}
+
+func (p runProgress) line() string {
+	percentage := 100.0
+	if p.total > 0 {
+		percentage = float64(p.attempted) / float64(p.total) * 100
+	}
+	eta := "unknown"
+	if p.attempted == p.total {
+		eta = "0s"
+	} else if len(p.recent) > 0 {
+		var sum time.Duration
+		for _, duration := range p.recent {
+			sum += duration
+		}
+		remaining := time.Duration(float64(sum) / float64(len(p.recent)) * float64(p.total-p.attempted))
+		eta = remaining.Round(time.Second).String()
+	}
+	return fmt.Sprintf("Progress: %d/%d (%.1f%%), ETA %s", p.attempted, p.total, percentage, eta)
 }
 
 func loadWeaponSources(root string) (map[string][]string, error) {

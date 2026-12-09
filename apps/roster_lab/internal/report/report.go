@@ -137,7 +137,7 @@ func standardScenarioSheet(plan domain.Plan, results map[string]domain.RunResult
 	if withConfig {
 		name += " Config"
 	}
-	return ods.Sheet{Name: name, Rows: rows}
+	return ods.Sheet{Name: name, Rows: rows, PercentageColumns: []int{7}, DataStartRow: 2}
 }
 
 func constellationSheets(plan domain.Plan, results map[string]domain.RunResult, sources SourceFiles, withConfig bool) (ods.Sheet, ods.Sheet) {
@@ -251,7 +251,7 @@ func growthSummarySheet(plan domain.Plan, results map[string]domain.RunResult, s
 	if withConfig {
 		name += " Config"
 	}
-	return ods.Sheet{Name: name, Rows: rows}
+	return ods.Sheet{Name: name, Rows: rows, PercentageColumns: []int{7}, DataStartRow: 2}
 }
 
 func talentSheet(plan domain.Plan, results map[string]domain.RunResult, sources SourceFiles, withConfig bool) ods.Sheet {
@@ -280,7 +280,7 @@ func talentSheet(plan domain.Plan, results map[string]domain.RunResult, sources 
 	if withConfig {
 		name += " Config"
 	}
-	return ods.Sheet{Name: name, Rows: rows}
+	return ods.Sheet{Name: name, Rows: rows, PercentageColumns: []int{7}, DataStartRow: 2}
 }
 
 func titleByScenario(scenario string) string {
@@ -443,7 +443,11 @@ func weaponsSheet(plan domain.Plan, results map[string]domain.RunResult, specs m
 		name = "Weapons Config"
 	}
 	_ = specs
-	return ods.Sheet{Name: name, Rows: rows}
+	percentageColumns := make([]int, len(variantOrder))
+	for i := range variantOrder {
+		percentageColumns[i] = i*blockSize + 6
+	}
+	return ods.Sheet{Name: name, Rows: rows, PercentageColumns: percentageColumns, DataStartRow: 3}
 }
 
 func weaponTitleRow(specs []domain.RunSpec, simConfig string, columns int) []string {
@@ -648,7 +652,7 @@ func float(value float64) string {
 	if value == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%.4f", value)
+	return strconv.FormatFloat(value, 'g', -1, 64)
 }
 
 func DefaultPath(outputDir, character, name string) string {

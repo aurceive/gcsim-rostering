@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -34,6 +35,48 @@ func TestWriteAndReadGrid(t *testing.T) {
 	if got := output.Sheets[0].Rows[1][0]; got != "line 1\nline 2" {
 		t.Fatalf("line breaks lost: %q", got)
 	}
+}
+
+func TestPercentageCellsAreNumericAndKeepPrecision(t *testing.T) {
+	workbook := Workbook{Sheets: []Sheet{{
+		Name: "Results", Rows: [][]string{{"ER"}, {"1.234567"}, {""}},
+		PercentageColumns: []int{0}, DataStartRow: 1,
+	}}}
+	path := filepath.Join(t.TempDir(), "result.ods")
+	if err := Write(path, workbook); err != nil {
+		t.Fatal(err)
+	}
+	read, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Sheets[0].Rows[0][0] != "ER" || read.Sheets[0].Rows[1][0] != "123.46%" || read.Sheets[0].Rows[2][0] != "" {
+		t.Fatalf("unexpected percentage display: %#v", read.Sheets[0].Rows)
+	}
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	for _, file := range archive.File {
+		if file.Name != "content.xml" {
+			continue
+		}
+		reader, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(reader)
+		_ = reader.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), `office:value-type="percentage" office:value="1.234567"`) {
+			t.Fatalf("percentage value lost numeric type or precision: %s", content)
+		}
+		return
+	}
+	t.Fatal("content.xml missing")
 }
 
 func TestODFPackageStructure(t *testing.T) {
