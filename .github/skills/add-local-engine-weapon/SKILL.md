@@ -1,0 +1,14 @@
+---
+name: add-local-engine-weapon
+description: Add or port weapons into a local gcsim-family engine submodule, including KQM custom weapons with local metadata, passive mechanics, generated registrations, localization, and tests.
+---
+
+# Add a local engine weapon
+
+1. Identify the requested engine submodule and check both its worktree and the parent repository before editing. Do not update, reset, commit, or push unrelated work. Compare the selected branch with relevant upstream branches and public pull requests for an existing implementation; account for API differences before porting.
+2. Obtain authoritative weapon identity, class, rarity, level and ascension stats, refinement values, passive behavior and icon. The user may provide a versioned Lunaris API endpoint such as `https://api.lunaris.moe/data/7.2.54/en/weapon/12438.json`; inspect both English and Russian. Never infer missing mechanics from a name or silently choose between contradictory sources. Identify unverified details and ask the user when they affect behavior.
+3. In `kqmsim-custom`, follow existing `internal/weapons/<class>/<key>` packages. Implement passive behavior against the engine's actual event, snapshot, modifier and timing APIs. Check off-field behavior, activation, refresh, expiration, swaps, reaction attribution, multiple wielders, and refinement scaling where applicable. Document assumptions or unsupported behavior explicitly.
+4. For weapons absent from the datamine, use `config.yml` with `override.id` and `local_weapon` plus a complete `data.textproto`; use the existing `pipeline/weapon.go` validation and local-weapon examples. Include English and Russian names when available. Ensure ID, name slug, key, icon, base properties, growth curves and promotion values agree with the source.
+5. Keep generated registration, keys, imports, catalogs, UI data, localization and assets consistent. Prefer the engine pipeline when suitable data and tools are available; it can regenerate the entire project and requires datamine inputs, so inspect its prerequisites and output, avoid unrelated churn, and never assume it ran successfully. Check generated enums and metadata for duplicate keys and preserve all existing entries.
+6. Add focused behavioral tests for boundaries, refinements and relevant multi-character or off-field cases. Verify exact level and ascension stats, registration and both names; use existing pipeline fallback tests where applicable. Run targeted Go tests, relevant integration checks and the engine build; report any unavailable dependencies or unverified behavior.
+7. Engine changes live inside a Git submodule. Explain the resulting dirty submodule or local commit and parent gitlink state; do not push or create commits unless requested or needed to persist an explicitly requested submodule update. Rebuild the separately stored engine CLI when requested or needed for end-to-end execution.
