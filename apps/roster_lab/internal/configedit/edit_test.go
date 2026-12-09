@@ -95,3 +95,18 @@ func TestCharacterStates(t *testing.T) {
 		t.Fatalf("unexpected character states: %#v", states)
 	}
 }
+
+func TestParseEquippedWeaponRefine(t *testing.T) {
+	weapon, refine, err := ParseEquippedWeaponRefine(sample, "fischl")
+	if err != nil || weapon != "polarstar" || refine != 1 {
+		t.Fatalf("unexpected equipped weapon: %q R%d, %v", weapon, refine, err)
+	}
+	for _, line := range []string{
+		`fischl add weapon="polarstar" lvl=90/90; # refine=1`,
+		`fischl add weapon="polarstar" refine=6 lvl=90/90;`,
+	} {
+		if _, _, err := ParseEquippedWeaponRefine(line, "fischl"); err == nil {
+			t.Fatalf("expected invalid refine error for %q", line)
+		}
+	}
+}

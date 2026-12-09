@@ -149,9 +149,13 @@ func constellationSheets(plan domain.Plan, results map[string]domain.RunResult, 
 		return metric(results[fullSpecs[i].Key], fullSpecs[i].Target) > metric(results[fullSpecs[j].Key], fullSpecs[j].Target)
 	})
 	summaryByKey := make(map[string]domain.RunSpec)
+	groupBest := make(map[string]int)
 	var order []string
 	for _, spec := range fullSpecs {
 		key := fmt.Sprintf("%s/%d", spec.BaselineGroup, spec.Additional)
+		if result := results[spec.Key]; result.Status == domain.RunCompleted {
+			groupBest[key] = max(groupBest[key], metric(result, spec.Target))
+		}
 		if previous, ok := summaryByKey[key]; !ok {
 			order = append(order, key)
 			summaryByKey[key] = spec
@@ -175,15 +179,10 @@ func constellationSheets(plan domain.Plan, results map[string]domain.RunResult, 
 		}
 		for _, spec := range specs {
 			result := results[spec.Key]
-			groupBest := 0
-			for _, candidate := range fullSpecs {
-				if candidate.Additional == spec.Additional && candidate.BaselineGroup == spec.BaselineGroup {
-					groupBest = max(groupBest, metric(results[candidate.Key], candidate.Target))
-				}
-			}
+			best := groupBest[fmt.Sprintf("%s/%d", spec.BaselineGroup, spec.Additional)]
 			bestPct := ""
-			if groupBest > 0 && result.Status == domain.RunCompleted {
-				bestPct = fmt.Sprintf("%.1f%%", float64(metric(result, spec.Target))/float64(groupBest)*100)
+			if best > 0 && result.Status == domain.RunCompleted {
+				bestPct = fmt.Sprintf("%.1f%%", float64(metric(result, spec.Target))/float64(best)*100)
 			}
 			row := []string{strconv.Itoa(spec.Additional), spec.BaselineGroup, spec.Label, number(result.TeamDPS), percent(result.TeamDPS, teamBase[spec.BaselineGroup], result.Status), number(result.CharDPS), percent(result.CharDPS, charBase[spec.BaselineGroup], result.Status), bestPct}
 			if withConfig {

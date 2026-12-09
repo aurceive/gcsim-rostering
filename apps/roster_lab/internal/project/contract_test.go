@@ -32,6 +32,7 @@ func TestExampleIsConfigurationContract(t *testing.T) {
 		"Global optimizer standards", "every scenario", "\"kqms\"", "main_stats:", "sands:", "goblet:", "circlet:",
 		"Whole team; not passed as an engine option",
 		"scope: character", "scope: team", "characters:", "max_additional:",
+		"#     - crimsonmoonssemblance 1", "New weapon R1 costs 1 investment",
 		"sets:", "goldentroupe", "Изумрудная тень 2 4",
 		"substats:", "iterations: 10000", "DPS gain relative to the baseline",
 		"levels:", "80/80", "80/90", "90/90", "95/95", "100/100",

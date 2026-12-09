@@ -45,3 +45,27 @@ bennett char lvl=90/90 cons=6 talent=9,9,9;`
 		t.Fatalf("variant talent level did not apply to the rest of the team:\n%s", output)
 	}
 }
+
+func TestConstellationAndWeaponMutationsAreAppliedTogether(t *testing.T) {
+	config := `fischl char lvl=90/90 cons=2 talent=6,6,6;
+fischl add weapon="favoniuswarbow" refine=3 lvl=90/90;
+bennett char lvl=90/90 cons=0 talent=6,6,6;
+bennett add weapon="baseblade" refine=1 lvl=90/90;`
+	spec := domain.RunSpec{Mutations: []domain.Mutation{
+		{Type: domain.MutationConstellation, Character: "fischl", Values: []string{"4"}},
+		{Type: domain.MutationWeapon, Character: "fischl", Values: []string{"favoniuswarbow", "1"}},
+		{Type: domain.MutationWeapon, Character: "bennett", Values: []string{"newblade", "1"}},
+	}}
+	output, err := applyMutations(config, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"fischl char lvl=90/90 cons=4", `fischl add weapon="favoniuswarbow" refine=1`,
+		`bennett add weapon="newblade" refine=1`,
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q in %s", want, output)
+		}
+	}
+}

@@ -278,36 +278,57 @@ func buildConstellations(ctx Context) (domain.Plan, bool, error) {
 		allowed[char] = entry.levels
 		minimums[char] = entry.levels[0]
 	}
-	combinations := constellationCombinations(chars, allowed, minimums, cfg.MaxAdditional)
+	weaponOptions, err := constellationWeaponOptions(ctx, cfg.Weapons)
+	if err != nil {
+		return domain.Plan{}, true, fmt.Errorf("constellations.weapons: %w", err)
+	}
 	plan := domain.Plan{Scenario: "constellations"}
 	variants, err := optimizerVariants(ctx.Project.Variants, cfg.Variants, optimize)
 	if err != nil {
 		return domain.Plan{}, true, fmt.Errorf("constellations: %w", err)
 	}
-	for _, combination := range combinations {
-		for _, variant := range variants {
-			mutations := make([]domain.Mutation, 0, len(chars))
-			labels := make([]string, 0, len(chars))
-			for _, char := range chars {
-				mutations = append(mutations, domain.Mutation{
-					Type: domain.MutationConstellation, Character: char,
-					Values: []string{strconv.Itoa(combination.Levels[char])},
-				})
-				labels = append(labels, fmt.Sprintf("%s C%d", char, combination.Levels[char]))
+	for _, weapons := range constellationWeaponCombinations(weaponOptions) {
+		var remaining *int
+		if cfg.MaxAdditional != nil {
+			limit := *cfg.MaxAdditional - weapons.Cost
+			remaining = &limit
+		}
+		for _, combination := range constellationCombinations(chars, allowed, minimums, remaining) {
+			for _, variant := range variants {
+				mutations := make([]domain.Mutation, 0, len(chars)+len(weapons.Options))
+				labels := make([]string, 0, len(chars)+len(weapons.Options))
+				for _, char := range chars {
+					mutations = append(mutations, domain.Mutation{
+						Type: domain.MutationConstellation, Character: char,
+						Values: []string{strconv.Itoa(combination.Levels[char])},
+					})
+					labels = append(labels, fmt.Sprintf("%s C%d", char, combination.Levels[char]))
+				}
+				for _, weapon := range weapons.Options {
+					mutations = append(mutations, domain.Mutation{
+						Type: domain.MutationWeapon, Character: weapon.Character,
+						Values: []string{weapon.Key, strconv.Itoa(weapon.Refine)},
+					})
+					labels = append(labels, fmt.Sprintf("%s %s R%d", weapon.Character, weapon.Key, weapon.Refine))
+				}
+				spec := domain.RunSpec{
+					Scenario: "constellations", Character: ctx.Project.Project.TargetCharacter, Scope: scope, Target: target, Optimize: optimize,
+					OptimizerOptions: variant.Options, TalentLevel: variant.TalentLevel,
+					Label:             strings.Join(labels, ", ") + " [" + variant.Name + "]",
+					Baseline:          combination.Additional == 0 && len(weapons.Options) == 0,
+					Additional:        combination.Additional + weapons.Cost,
+					LevelsByCharacter: combination.Levels,
+					BaselineGroup:     variant.Name,
+					Mutations:         mutations,
+				}
+				spec.Key = stableKey(spec)
+				plan.Specs = append(plan.Specs, spec)
 			}
-			spec := domain.RunSpec{
-				Scenario: "constellations", Character: ctx.Project.Project.TargetCharacter, Scope: scope, Target: target, Optimize: optimize,
-				OptimizerOptions: variant.Options, TalentLevel: variant.TalentLevel,
-				Label:    strings.Join(labels, ", ") + " [" + variant.Name + "]",
-				Baseline: combination.Additional == 0, Additional: combination.Additional,
-				LevelsByCharacter: combination.Levels,
-				BaselineGroup:     variant.Name,
-				Mutations:         mutations,
-			}
-			spec.Key = stableKey(spec)
-			plan.Specs = append(plan.Specs, spec)
 		}
 	}
+	sort.SliceStable(plan.Specs, func(i, j int) bool {
+		return plan.Specs[i].Additional < plan.Specs[j].Additional
+	})
 	return plan, true, nil
 }
 

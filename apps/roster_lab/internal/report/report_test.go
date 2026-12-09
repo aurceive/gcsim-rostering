@@ -172,6 +172,42 @@ func TestScenarioResultsSortByTargetExceptConstellations(t *testing.T) {
 	}
 }
 
+func TestConstellationInvestmentReportKeepsOriginalBaseline(t *testing.T) {
+	plans := []domain.Plan{{Scenario: "constellations", Specs: []domain.RunSpec{
+		{Key: "under", Label: "R1", BaselineGroup: "kqms", Additional: -2, Target: domain.TargetTeamDPS},
+		{Key: "baseline", Label: "base", BaselineGroup: "kqms", Baseline: true, Target: domain.TargetTeamDPS},
+		{Key: "offset", Label: "C2 R1", BaselineGroup: "kqms", Target: domain.TargetTeamDPS},
+		{Key: "upgrade", Label: "signature R1", BaselineGroup: "kqms", Additional: 1, Target: domain.TargetTeamDPS},
+	}}}
+	results := map[string]domain.RunResult{
+		"under":    {Status: domain.RunCompleted, TeamDPS: 80},
+		"baseline": {Status: domain.RunCompleted, TeamDPS: 100},
+		"offset":   {Status: domain.RunCompleted, TeamDPS: 150},
+		"upgrade":  {Status: domain.RunCompleted, TeamDPS: 200},
+	}
+	path := filepath.Join(t.TempDir(), "constellations.ods")
+	if err := report.Write(path, plans, results, resume.Checkpoint{}, report.SourceFiles{}); err != nil {
+		t.Fatal(err)
+	}
+	book, err := ods.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sheet := range book.Sheets {
+		if sheet.Name != "Constellations Summary" {
+			continue
+		}
+		rows := sheet.Rows
+		if len(rows) != 5 || rows[2][0] != "-2" || rows[2][4] != "80.0%" ||
+			rows[3][0] != "0" || rows[3][2] != "C2 R1" || rows[3][4] != "150.0%" ||
+			rows[4][0] != "1" || rows[4][4] != "200.0%" {
+			t.Fatalf("incorrect investment baseline or grouping: %#v", rows)
+		}
+		return
+	}
+	t.Fatal("Constellations Summary sheet missing")
+}
+
 func TestScenarioTitleShowsStableCharacterLevelAndConstellation(t *testing.T) {
 	plan := []domain.Plan{{Scenario: "sets", Specs: []domain.RunSpec{{
 		Key: "set", Scenario: "sets", Character: "fischl", Target: domain.TargetTeamDPS,

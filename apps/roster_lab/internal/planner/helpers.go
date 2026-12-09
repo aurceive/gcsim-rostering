@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/genshinsim/gcsim/apps/roster_lab/internal/configedit"
 	"github.com/genshinsim/gcsim/apps/roster_lab/internal/domain"
 	"github.com/genshinsim/gcsim/apps/roster_lab/internal/engine"
 )
@@ -264,6 +265,108 @@ type artifactCombinationItem struct {
 type constellationCombination struct {
 	Levels     map[string]int
 	Additional int
+}
+
+type constellationWeaponOption struct {
+	Character string
+	Key       string
+	Refine    int
+	Cost      int
+}
+
+type constellationWeaponCombination struct {
+	Options []constellationWeaponOption
+	Cost    int
+}
+
+func constellationWeaponOptions(ctx Context, configured map[string][]string) ([][]constellationWeaponOption, error) {
+	chars := make([]string, 0, len(configured))
+	for char := range configured {
+		chars = append(chars, char)
+	}
+	sort.Strings(chars)
+	var options [][]constellationWeaponOption
+	for _, char := range chars {
+		if _, err := configedit.FindCharacter(ctx.Config, char); err != nil {
+			return nil, err
+		}
+		if len(configured[char]) == 0 {
+			continue
+		}
+		character, ok := ctx.Metadata.Characters[char]
+		if !ok {
+			return nil, fmt.Errorf("character %q missing from engine metadata", char)
+		}
+		equipped, baseRefine, err := configedit.ParseEquippedWeaponRefine(ctx.Config, char)
+		if err != nil {
+			return nil, err
+		}
+		if alias, ok := ctx.Metadata.Aliases[strings.ToLower(equipped)]; ok {
+			equipped = alias
+		}
+		base, ok := ctx.Metadata.Weapons[equipped]
+		if !ok || base.WeaponClass != character.WeaponClass {
+			return nil, fmt.Errorf("equipped weapon %q for %q is unknown or has incompatible class", equipped, char)
+		}
+		choices := []constellationWeaponOption{{}}
+		seen := map[string]bool{}
+		for _, raw := range configured[char] {
+			resolved, err := resolveWeapons([]string{raw}, ctx.Metadata, character.WeaponClass)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", char, err)
+			}
+			if len(resolved) != 1 {
+				return nil, fmt.Errorf("%s: empty weapon entry", char)
+			}
+			key := firstKey(resolved)
+			refines := resolved[key]
+			if len(refines) == 0 {
+				refines = refinesFor(ctx.Metadata.Weapons[key], ctx.Sources[key])
+			}
+			for _, refine := range refines {
+				if key == equipped && refine == baseRefine {
+					continue
+				}
+				id := key + "/" + strconv.Itoa(refine)
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				cost := refine
+				if key == equipped {
+					cost = refine - baseRefine
+				}
+				choices = append(choices, constellationWeaponOption{
+					Character: char, Key: key, Refine: refine, Cost: cost,
+				})
+			}
+		}
+		options = append(options, choices)
+	}
+	return options, nil
+}
+
+func constellationWeaponCombinations(options [][]constellationWeaponOption) []constellationWeaponCombination {
+	var result []constellationWeaponCombination
+	var selected []constellationWeaponOption
+	var visit func(int, int)
+	visit = func(index, cost int) {
+		if index == len(options) {
+			result = append(result, constellationWeaponCombination{Options: append([]constellationWeaponOption(nil), selected...), Cost: cost})
+			return
+		}
+		for _, option := range options[index] {
+			if option.Character != "" {
+				selected = append(selected, option)
+			}
+			visit(index+1, cost+option.Cost)
+			if option.Character != "" {
+				selected = selected[:len(selected)-1]
+			}
+		}
+	}
+	visit(0, 0)
+	return result
 }
 
 func constellationCombinations(chars []string, allowed map[string][]int, minimums map[string]int, max *int) []constellationCombination {

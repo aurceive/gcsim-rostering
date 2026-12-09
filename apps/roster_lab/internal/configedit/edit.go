@@ -219,13 +219,35 @@ func ParseConstellation(config, char string) (int, error) {
 }
 
 func ParseEquippedWeapon(config, char string) (string, error) {
+	weapon, _, err := equippedWeaponLine(config, char)
+	return weapon, err
+}
+
+func equippedWeaponLine(config, char string) (string, string, error) {
 	re := regexp.MustCompile(`^` + regexp.QuoteMeta(char) + `\s+add\s+weapon="([^"]+)"`)
 	for _, line := range strings.Split(config, "\n") {
 		if match := re.FindStringSubmatch(line); match != nil {
-			return match[1], nil
+			return match[1], line, nil
 		}
 	}
-	return "", fmt.Errorf("weapon line for character %q not found", char)
+	return "", "", fmt.Errorf("weapon line for character %q not found", char)
+}
+
+func ParseEquippedWeaponRefine(config, char string) (string, int, error) {
+	weapon, line, err := equippedWeaponLine(config, char)
+	if err != nil {
+		return "", 0, err
+	}
+	refine := regexp.MustCompile(`\brefine\s*=\s*([0-9]+)\b`)
+	level := refine.FindStringSubmatch(strings.SplitN(line, "#", 2)[0])
+	if level == nil {
+		return "", 0, fmt.Errorf("weapon for character %q is missing refine", char)
+	}
+	value, err := strconv.Atoi(level[1])
+	if err != nil || value < 1 || value > 5 {
+		return "", 0, fmt.Errorf("invalid weapon refine %q for character %q", level[1], char)
+	}
+	return weapon, value, nil
 }
 
 type CharacterState struct {

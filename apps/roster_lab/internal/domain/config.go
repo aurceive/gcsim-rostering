@@ -129,9 +129,10 @@ type GrowthScenario struct {
 
 type ConstellationScenario struct {
 	ScenarioBase  `yaml:",inline"`
-	Scope         string   `yaml:"scope"`
-	Characters    []string `yaml:"characters"`
-	MaxAdditional *int     `yaml:"max_additional"`
+	Scope         string              `yaml:"scope"`
+	Characters    []string            `yaml:"characters"`
+	Weapons       map[string][]string `yaml:"weapons"`
+	MaxAdditional *int                `yaml:"max_additional"`
 }
 
 type TalentScenario struct {

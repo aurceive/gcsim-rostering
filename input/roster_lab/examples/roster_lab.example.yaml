@@ -149,7 +149,21 @@ scenarios:
       # - arlecchino 2 5 +0 -3
       # - bennett 0 6
       # - chevreuse 0 6
-    max_additional: 1 # Nonnegative cap on additional levels; omit for no cap.
+    # Optional alternatives for any team character; omitted characters keep their weapon.
+    # Each entry accepts an engine key or exact Russian name and optional refines,
+    # with the same default refines as scenarios.weapons.
+    # One weapon per character is chosen: the equipped weapon or one alternative.
+    # weapons:
+    #   arlecchino:
+    #     - crimsonmoonssemblance 1
+    #     - deathmatch 1 5
+    #   bennett:
+    #     - favoniussword 5
+    # New weapon R1 costs 1 investment, R2 costs 2, ..., R5 costs 5.
+    # For the equipped weapon, each change in refine costs +1 or -1 relative
+    # to its current refine; lower refines produce negative investments.
+    # Equal-to-equipped weapon+refine is the baseline, not a second run.
+    max_additional: 1 # Nonnegative cap on total constellation and weapon investments.
     # max_additional: 0
 
   sets:
