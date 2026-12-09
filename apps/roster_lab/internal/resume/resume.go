@@ -216,6 +216,63 @@ func ResultsByKey(checkpoint Checkpoint) map[string]domain.RunResult {
 	return result
 }
 
+func MergePlans(current []domain.Plan, checkpoint Checkpoint) ([]domain.Plan, error) {
+	results := make(map[string]bool, len(checkpoint.Results))
+	for _, result := range checkpoint.Results {
+		if result.Key == "" || results[result.Key] {
+			return nil, fmt.Errorf("resume checkpoint contains an empty or duplicate result key %q", result.Key)
+		}
+		results[result.Key] = true
+	}
+	merged := make([]domain.Plan, 0, len(current))
+	scenarios := make(map[string]int, len(current))
+	specs := make(map[string]string)
+	for _, plan := range current {
+		if _, exists := scenarios[plan.Scenario]; exists {
+			return nil, fmt.Errorf("duplicate scenario %q in current plan", plan.Scenario)
+		}
+		scenarios[plan.Scenario] = len(merged)
+		merged = append(merged, domain.Plan{Scenario: plan.Scenario, Specs: append([]domain.RunSpec(nil), plan.Specs...)})
+		for _, spec := range plan.Specs {
+			if spec.Key == "" || spec.Scenario != plan.Scenario {
+				return nil, fmt.Errorf("invalid specification %q in scenario %q", spec.Key, plan.Scenario)
+			}
+			if _, exists := specs[spec.Key]; exists {
+				return nil, fmt.Errorf("duplicate specification key %q", spec.Key)
+			}
+			specs[spec.Key] = spec.Scenario
+		}
+	}
+	for _, spec := range checkpoint.Specs {
+		if !results[spec.Key] {
+			continue
+		}
+		if spec.Scenario == "" {
+			return nil, fmt.Errorf("resume specification %q has no scenario", spec.Key)
+		}
+		if scenario, exists := specs[spec.Key]; exists {
+			if scenario != spec.Scenario {
+				return nil, fmt.Errorf("resume specification %q has conflicting scenarios", spec.Key)
+			}
+			continue
+		}
+		index, exists := scenarios[spec.Scenario]
+		if !exists {
+			index = len(merged)
+			scenarios[spec.Scenario] = index
+			merged = append(merged, domain.Plan{Scenario: spec.Scenario})
+		}
+		merged[index].Specs = append(merged[index].Specs, spec)
+		specs[spec.Key] = spec.Scenario
+	}
+	for key := range results {
+		if _, exists := specs[key]; !exists {
+			return nil, fmt.Errorf("resume result %q has no specification", key)
+		}
+	}
+	return merged, nil
+}
+
 func BetterResult(candidate, previous domain.RunResult, target domain.Target) bool {
 	if previous.Status != domain.RunCompleted {
 		return candidate.Status == domain.RunCompleted

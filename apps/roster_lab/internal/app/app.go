@@ -157,6 +157,7 @@ func run(root string, opts Options) error {
 		}
 	}
 	results := make(map[string]domain.RunResult)
+	reportPlans := plans
 	resumed := false
 	if found {
 		useResume := resume.Compatible(checkpoint, selection.Checkpoint)
@@ -170,6 +171,10 @@ func run(root string, opts Options) error {
 			}
 		}
 		if useResume {
+			reportPlans, err = resume.MergePlans(plans, selection.Checkpoint)
+			if err != nil {
+				return err
+			}
 			resumed = true
 			if loaded.Config.Output.Path == "" {
 				outputPath = selection.Path
@@ -201,7 +206,7 @@ func run(root string, opts Options) error {
 		SimName: filepath.Base(loaded.SimPath), SimConfig: string(loaded.SimRaw),
 	}
 	save := func() error {
-		return report.Write(outputPath, plans, results, checkpoint, sourceFiles)
+		return report.Write(outputPath, reportPlans, results, checkpoint, sourceFiles)
 	}
 	if err := save(); err != nil {
 		return err

@@ -30,12 +30,12 @@ func Write(path string, workbook Workbook) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	temp := path + ".tmp"
-	defer os.Remove(temp)
-	file, err := os.Create(temp)
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
 	if err != nil {
 		return err
 	}
+	temp := file.Name()
+	defer os.Remove(temp)
 	zw := zip.NewWriter(file)
 	mimeType := []byte("application/vnd.oasis.opendocument.spreadsheet")
 	if err := addStored(zw, "mimetype", mimeType); err != nil {
@@ -270,9 +270,6 @@ func addDeflated(zw *zip.Writer, name string, data []byte) error {
 }
 
 func replaceFile(source, destination string) error {
-	if err := os.Remove(destination); err != nil && !os.IsNotExist(err) {
-		return err
-	}
 	return os.Rename(source, destination)
 }
 

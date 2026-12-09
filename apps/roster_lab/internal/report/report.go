@@ -32,6 +32,11 @@ func Write(path string, plans []domain.Plan, results map[string]domain.RunResult
 			allSpecs = append(allSpecs, spec)
 		}
 	}
+	for key := range results {
+		if _, ok := specByKey[key]; !ok {
+			return fmt.Errorf("cannot save result %q without its specification", key)
+		}
+	}
 	checkpoint.Version = resume.CheckpointVersion
 	checkpoint.UpdatedAt = time.Now()
 	checkpoint.Specs = allSpecs
