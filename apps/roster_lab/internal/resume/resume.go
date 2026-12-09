@@ -9,22 +9,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/genshinsim/gcsim/apps/roster_lab/internal/configedit"
 	"github.com/genshinsim/gcsim/apps/roster_lab/internal/domain"
 	"github.com/genshinsim/gcsim/apps/roster_lab/internal/ods"
+	"gopkg.in/yaml.v3"
 )
 
 const CheckpointVersion = 1
 
 type Checkpoint struct {
-	Version     int                `json:"version"`
-	ProjectName string             `json:"project_name"`
-	ConfigHash  string             `json:"config_hash"`
-	SimHash     string             `json:"sim_hash"`
-	EngineName  string             `json:"engine_name"`
-	EnginePath  string             `json:"engine_path"`
-	UpdatedAt   time.Time          `json:"updated_at"`
-	Specs       []domain.RunSpec   `json:"specs"`
-	Results     []domain.RunResult `json:"results"`
+	Version         int                `json:"version"`
+	ProjectName     string             `json:"project_name"`
+	ConfigHash      string             `json:"config_hash"`
+	SimHash         string             `json:"sim_hash"`
+	EngineName      string             `json:"engine_name"`
+	EnginePath      string             `json:"engine_path"`
+	Team            []string           `json:"team,omitempty"`
+	TargetCharacter string             `json:"target_character,omitempty"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	Specs           []domain.RunSpec   `json:"specs"`
+	Results         []domain.RunResult `json:"results"`
 }
 
 type Selection struct {
@@ -33,7 +37,7 @@ type Selection struct {
 	Explicit   bool
 }
 
-func Select(outputDir, mode, strategy string, maxAge time.Duration) (Selection, bool, error) {
+func Select(outputDir, mode, strategy string, maxAge time.Duration, current Checkpoint) (Selection, bool, error) {
 	if strategy == "ignore" {
 		return Selection{}, false, nil
 	}
@@ -45,20 +49,23 @@ func Select(outputDir, mode, strategy string, maxAge time.Duration) (Selection, 
 	case "off":
 		return Selection{}, false, nil
 	case "all":
-		return selectLatest(outputDir, 0)
+		return selectLatest(outputDir, 0, current)
 	case "auto":
-		return selectLatest(outputDir, maxAge)
+		return selectLatest(outputDir, maxAge, current)
 	default:
 		if strings.HasSuffix(strings.ToLower(mode), ".ods") {
 			path := filepath.Clean(mode)
 			checkpoint, err := Read(path)
+			if err == nil && !SameTeam(current, checkpoint) {
+				return Selection{}, false, fmt.Errorf("resume file %s has a different team or target character", path)
+			}
 			return Selection{Path: path, Checkpoint: checkpoint, Explicit: true}, true, err
 		}
 		return Selection{}, false, fmt.Errorf("unsupported resume mode %q", mode)
 	}
 }
 
-func selectLatest(outputDir string, maxAge time.Duration) (Selection, bool, error) {
+func selectLatest(outputDir string, maxAge time.Duration, current Checkpoint) (Selection, bool, error) {
 	entries, err := os.ReadDir(outputDir)
 	if os.IsNotExist(err) {
 		return Selection{}, false, nil
@@ -93,7 +100,9 @@ func selectLatest(outputDir string, maxAge time.Duration) (Selection, bool, erro
 		if err != nil {
 			return Selection{}, false, fmt.Errorf("read resume file %s: %w", candidate.path, err)
 		}
-		return Selection{Path: candidate.path, Checkpoint: checkpoint}, true, nil
+		if SameTeam(current, checkpoint) {
+			return Selection{Path: candidate.path, Checkpoint: checkpoint}, true, nil
+		}
 	}
 	return Selection{}, false, nil
 }
@@ -114,7 +123,54 @@ func Read(path string) (Checkpoint, error) {
 	if checkpoint.Version != CheckpointVersion {
 		return Checkpoint{}, fmt.Errorf("unsupported checkpoint version %d", checkpoint.Version)
 	}
+	if len(checkpoint.Team) == 0 {
+		var configRaw, simRaw string
+		for _, sheet := range workbook.Sheets {
+			if sheet.Name == "Technical" && len(sheet.Rows) >= 4 && len(sheet.Rows[2]) >= 2 && len(sheet.Rows[3]) >= 2 {
+				configRaw, simRaw = sheet.Rows[2][1], sheet.Rows[3][1]
+				break
+			}
+		}
+		if strings.TrimSpace(configRaw) == "" || strings.TrimSpace(simRaw) == "" {
+			return Checkpoint{}, fmt.Errorf("read resume team from %s: saved project or sim config is missing", path)
+		}
+		var config struct {
+			Project struct {
+				TargetCharacter string `yaml:"target_character"`
+			} `yaml:"project"`
+		}
+		if err := yaml.Unmarshal([]byte(configRaw), &config); err != nil {
+			return Checkpoint{}, fmt.Errorf("read resume team from %s: invalid saved project config: %w", path, err)
+		}
+		checkpoint.Team = configedit.CharacterOrder(simRaw)
+		checkpoint.TargetCharacter = config.Project.TargetCharacter
+		if len(checkpoint.Team) == 0 {
+			return Checkpoint{}, fmt.Errorf("read resume team from %s: saved sim config has no characters", path)
+		}
+	}
 	return checkpoint, nil
+}
+
+func SameTeam(current, previous Checkpoint) bool {
+	if current.TargetCharacter != previous.TargetCharacter || len(current.Team) == 0 || len(current.Team) != len(previous.Team) {
+		return false
+	}
+	counts := make(map[string]int, len(current.Team))
+	for _, character := range current.Team {
+		if character == "" {
+			return false
+		}
+		counts[character]++
+	}
+	for _, character := range previous.Team {
+		counts[character]--
+	}
+	for _, count := range counts {
+		if count != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func Compatible(current, previous Checkpoint) bool {

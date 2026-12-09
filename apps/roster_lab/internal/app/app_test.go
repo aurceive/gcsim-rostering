@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -84,5 +86,19 @@ func TestRunProgressUsesLastFiveRunsAndResetsPerScenario(t *testing.T) {
 	}
 	if got := (runProgress{}).line(); got != "Progress: 0/0 (100.0%), ETA 0s" {
 		t.Fatalf("unexpected all-skipped progress: %s", got)
+	}
+}
+
+func TestUnusedOutputPathPreservesExistingFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "result.ods")
+	for _, name := range []string{"result.ods", "result_2.ods"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("existing"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := unusedOutputPath(path)
+	if err != nil || got != filepath.Join(dir, "result_3.ods") {
+		t.Fatalf("unexpected unused output: %q, %v", got, err)
 	}
 }

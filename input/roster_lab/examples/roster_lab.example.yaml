@@ -53,9 +53,9 @@ output:
   # path: output/roster_lab/custom.ods # Explicit output file; replaces default naming.
 
 resume:
-  mode: auto # Default; latest ODS within max_age_hours.
+  mode: auto # Default; latest matching ODS within max_age_hours.
   # mode: off # Ignore old results.
-  # mode: all # Latest ODS regardless of age.
+  # mode: all # Latest matching ODS regardless of age.
   max_age_hours: 24 # Default; applies only to auto.
   strategy: skip # Default.
   # strategy: better # Recompute all; retain a previous completed result if it is better by target.
@@ -63,9 +63,10 @@ resume:
   # strategy: ignore # Do not merge previous results.
   # A CLI path is also supported: -resume output/roster_lab/result.ods
   # path: output/roster_lab/base.ods # Explicit base checkpoint.
-  # Completed runs are reused; failed runs are repeated. auto/all prompt when
-  # project metadata differs; an explicit path merges without a prompt.
-  # A different sim config or engine cannot be resumed.
+  # Match the same team (any order) and target character, including an empty target.
+  # auto/all search matching files and prompt if project metadata differs;
+  # an explicit matching path merges without a prompt.
+  # Other sim configs and engines may reuse results according to strategy.
 
 # Scenarios are independent, not cross-multiplied; enabled defaults to false.
 # Every scenario can override target, optimize_substats and optimizer_variants

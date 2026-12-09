@@ -132,6 +132,8 @@ func run(root string, opts Options) error {
 		ProjectName: loaded.Config.Project.Name,
 		ConfigHash:  loaded.ConfigHash, SimHash: loaded.SimHash,
 		EngineName: loaded.Config.Engine, EnginePath: engineRoot,
+		Team:            configedit.CharacterOrder(string(loaded.SimRaw)),
+		TargetCharacter: loaded.Config.Project.TargetCharacter,
 	}
 	mode := strings.TrimSpace(opts.Resume)
 	if mode == "" {
@@ -143,7 +145,7 @@ func run(root string, opts Options) error {
 	if strings.HasSuffix(strings.ToLower(mode), ".ods") && !filepath.IsAbs(mode) {
 		mode = filepath.Join(root, filepath.FromSlash(mode))
 	}
-	selection, found, err := resume.Select(outputDir, mode, loaded.Config.Resume.Strategy, time.Duration(loaded.Config.Resume.MaxAgeHours)*time.Hour)
+	selection, found, err := resume.Select(outputDir, mode, loaded.Config.Resume.Strategy, time.Duration(loaded.Config.Resume.MaxAgeHours)*time.Hour, checkpoint)
 	if err != nil {
 		return err
 	}
@@ -155,10 +157,8 @@ func run(root string, opts Options) error {
 		}
 	}
 	results := make(map[string]domain.RunResult)
+	resumed := false
 	if found {
-		if !resume.SameSimulation(checkpoint, selection.Checkpoint) {
-			return fmt.Errorf("resume file %s has a different sim config or engine; use -resume off and a different output path to start a new result", selection.Path)
-		}
 		useResume := resume.Compatible(checkpoint, selection.Checkpoint)
 		if !useResume && selection.Explicit {
 			fmt.Printf("Explicit resume file will be merged despite project metadata differences: %s\n", selection.Path)
@@ -170,11 +170,24 @@ func run(root string, opts Options) error {
 			}
 		}
 		if useResume {
+			resumed = true
 			if loaded.Config.Output.Path == "" {
 				outputPath = selection.Path
 			}
 			results = resume.ResultsByKey(selection.Checkpoint)
 			fmt.Println("Resuming from", outputPath)
+		}
+	}
+	if !resumed || !strings.EqualFold(filepath.Clean(outputPath), filepath.Clean(selection.Path)) {
+		if loaded.Config.Output.Path == "" {
+			outputPath, err = unusedOutputPath(outputPath)
+			if err != nil {
+				return err
+			}
+		} else if _, err := os.Stat(outputPath); err == nil {
+			return fmt.Errorf("output file %s already exists and is not the selected resume file", outputPath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("check output file %s: %w", outputPath, err)
 		}
 	}
 
@@ -233,6 +246,22 @@ func run(root string, opts Options) error {
 	}
 	fmt.Println("Exported results to", outputPath)
 	return nil
+}
+
+func unusedOutputPath(path string) (string, error) {
+	ext := filepath.Ext(path)
+	base := strings.TrimSuffix(path, ext)
+	for index := 1; ; index++ {
+		candidate := path
+		if index > 1 {
+			candidate = fmt.Sprintf("%s_%d%s", base, index, ext)
+		}
+		if _, err := os.Stat(candidate); errors.Is(err, os.ErrNotExist) {
+			return candidate, nil
+		} else if err != nil {
+			return "", fmt.Errorf("check output file %s: %w", candidate, err)
+		}
+	}
 }
 
 func shouldSkip(spec domain.RunSpec, results map[string]domain.RunResult, strategy string) bool {

@@ -344,7 +344,7 @@ func TestWriteSupportsResumeAndRemovesResolvedErrors(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "result.ods")
 	checkpoint := resume.Checkpoint{
-		ProjectName: "test", ConfigHash: "config", SimHash: "sim", EngineName: "gcsim",
+		ProjectName: "test", ConfigHash: "config", SimHash: "sim", EngineName: "gcsim", Team: []string{"fischl"},
 	}
 	sources := report.SourceFiles{
 		ConfigName: "roster_lab.yaml", Config: "project: test",
